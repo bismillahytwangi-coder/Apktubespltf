@@ -5,6 +5,7 @@ on:
   push:
     branches: [main, master]
     paths:
+      - '**.zip'
       - 'package.json'
       - 'capacitor.config.json'
       - 'www/**'
@@ -32,8 +33,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Do not use android-actions/setup-android@v3 here:
-      # its default package list asks sdkmanager for the obsolete "tools" package.
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -42,10 +41,28 @@ jobs:
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Extract project ZIP
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p extracted
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' ! -name '*workflow*' | sort | head -1)"
+          test -n "$ZIP_FILE"
+          unzip -oq "$ZIP_FILE" -d extracted
+          PROJECT_DIR="$(find extracted -type f -name package.json -printf '%h\n' | head -1)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: package.json tidak ditemukan di dalam ZIP."
+            find extracted -maxdepth 4 -type f | sort | head -200
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project root: $PROJECT_DIR"
+
       - name: Install dependencies and generate Android project
         shell: bash
         run: |
           set -euxo pipefail
+          cd "$PROJECT_DIR"
           mkdir -p "$RUNNER_TEMP/custom-android"
           if [ -f android/app/src/main/java/id/ac/itbrp/pltfcopilot/MainActivity.java ]; then
             cp android/app/src/main/java/id/ac/itbrp/pltfcopilot/MainActivity.java "$RUNNER_TEMP/custom-android/MainActivity.java"
@@ -78,7 +95,7 @@ jobs:
 
       - name: Build debug APK
         run: |
-          cd android
+          cd "$PROJECT_DIR/android"
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
@@ -86,6 +103,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PLTF-Field-CoPilot-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
