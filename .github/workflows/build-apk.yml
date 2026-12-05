@@ -32,15 +32,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # Do not use android-actions/setup-android@v3 here:
+      # its default package list asks sdkmanager for the obsolete "tools" package.
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install dependencies and generate Android project
         shell: bash
         run: |
           set -euxo pipefail
-          # The ZIP contains only custom Android source files, not a complete Gradle project.
-          # Preserve the custom activity, then let Capacitor generate the complete platform.
           mkdir -p "$RUNNER_TEMP/custom-android"
           if [ -f android/app/src/main/java/id/ac/itbrp/pltfcopilot/MainActivity.java ]; then
             cp android/app/src/main/java/id/ac/itbrp/pltfcopilot/MainActivity.java "$RUNNER_TEMP/custom-android/MainActivity.java"
@@ -55,12 +60,17 @@ jobs:
             cp "$RUNNER_TEMP/custom-android/MainActivity.java" android/app/src/main/java/id/ac/itbrp/pltfcopilot/MainActivity.java
           fi
 
-          # Ensure camera and microphone permissions are declared in the generated manifest.
           python3 - <<'PY'
           from pathlib import Path
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
-          additions = '''\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n'''
+          additions = '''
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-feature android:name="android.hardware.microphone" android:required="false" />
+          '''
           if 'android.permission.CAMERA' not in s:
               s = s.replace('<application', additions + '\n    <application', 1)
           p.write_text(s)
